@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, MapPin, Megaphone, Pencil, Pin, Plus, Trash2
 import { AppHeader, fmtDate, useRequireRole } from "@/components/ui";
 import { Avatar } from "@/components/profile";
 import { useStore } from "@/lib/store";
-import { announcementsFor, calendarItems, deleteAnnouncement, deleteEvent, postAnnouncement, saveEvent, uid } from "@/lib/logic";
+import { announcementsFor, calendarItems, deleteAnnouncement, deleteEvent, postAnnouncement, saveEvent, uid, yearsOf } from "@/lib/logic";
 import type { Announcement, CalendarEvent, EventKind, Year } from "@/lib/types";
 
 const KIND: Record<EventKind, { label: string; dot: string; chip: string }> = {
@@ -213,10 +213,15 @@ export default function CalendarPage() {
                         {a.title}
                       </p>
                       <p className="text-xs text-ink/50">
-                        {author?.name ?? "Staff"} · {fmtDate(a.createdAt)} · {audienceLabel(a.audience)}
+                        {author?.name ?? (a.courseId ? "Your professor" : "Staff")} · {fmtDate(a.createdAt)} ·{" "}
+                        {a.courseId ? (
+                          <span className="font-semibold text-brand">{db.courses.find((c) => c.id === a.courseId)?.name ?? "Your course"}</span>
+                        ) : (
+                          audienceLabel(a.audience)
+                        )}
                       </p>
                     </div>
-                    {staff && (
+                    {staff && !a.courseId && (
                       <button className="rounded-lg p-1.5 text-ink/40 hover:bg-paper hover:text-ink" aria-label="Edit announcement" onClick={() => setEditingNews(a)}>
                         <Pencil className="size-4" />
                       </button>
@@ -322,8 +327,9 @@ function EventEditor({ e, onClose }: { e: CalendarEvent; onClose: () => void }) 
           <label className="label">For</label>
           <select className="input" value={x.audience} onChange={(ev) => set({ audience: Number(ev.target.value) as 0 | Year })}>
             <option value={0}>Everyone</option>
-            <option value={1}>Year 1</option>
-            <option value={2}>Year 2</option>
+            {yearsOf(db.programme).map((y) => (
+              <option key={y} value={y}>Year {y}</option>
+            ))}
           </select>
         </div>
         <div>
@@ -376,8 +382,9 @@ function NewsEditor({ a, onClose }: { a: Announcement; onClose: () => void }) {
             <label className="label">For</label>
             <select className="input" value={x.audience} onChange={(ev) => set({ audience: Number(ev.target.value) as 0 | Year })}>
               <option value={0}>All students</option>
-              <option value={1}>Year 1</option>
-              <option value={2}>Year 2</option>
+              {yearsOf(db.programme).map((y) => (
+                <option key={y} value={y}>Year {y}</option>
+              ))}
             </select>
           </div>
           <label className="flex items-center gap-2 self-end pb-2.5 text-sm">

@@ -145,7 +145,10 @@ function SupabaseStore({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const channel = sb
       .channel("option-live")
-      .on("postgres_changes", { event: "*", schema: "public" }, () => scheduleReload())
+      // Attendance changes every few seconds in class; its screens listen for it themselves.
+      .on("postgres_changes", { event: "*", schema: "public" }, (p) => {
+        if (!p.table.startsWith("attendance_")) scheduleReload();
+      })
       .subscribe();
     const onFocus = () => scheduleReload();
     window.addEventListener("focus", onFocus);
@@ -344,7 +347,11 @@ function SupabaseStore({ children }: { children: React.ReactNode }) {
         },
         pick: (courseId, motivation) => run((d, n) => L.pickCourse(d, userId!, courseId, n, motivation)),
         drop: (selectionId) => run((d, n) => L.dropCourse(d, userId!, selectionId, n)),
-        decide: (selectionId, approve, note) => run((d, n) => L.decide(d, selectionId, approve, n, note)),
+        decide: (selectionId, approve, note) =>
+          run((d, n) => {
+            const me = d.users.find((u) => u.id === userId);
+            return L.decide(d, selectionId, approve, n, note, me ? (me.role === "student" ? undefined : me.name) : undefined);
+          }),
         saveRound: (round) =>
           run((d, n) => {
             const r = L.updateRound(d, round);

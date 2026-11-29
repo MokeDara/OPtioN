@@ -1,8 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { BadgeCheck, CalendarClock, Check, Info, LayoutGrid, List, Lock, Megaphone, ShieldQuestion, Trash2, X } from "lucide-react";
+import { ArrowUpRight, BadgeCheck, Check, Info, LayoutGrid, List, Lock, Megaphone, Plus, ShieldQuestion, Trash2, X } from "lucide-react";
 import { AppHeader, Countdown, RoundPill, SeatMeter, StatusBadge, fmtDate, useRequireRole } from "@/components/ui";
+import { DAY_SHORT, useTimetable } from "@/lib/timetable";
 import { CourseDetail, CourseImage } from "@/components/course-detail";
 import { Avatar } from "@/components/profile";
 import { useStore } from "@/lib/store";
@@ -21,6 +22,8 @@ export default function StudentPage() {
   const [openCourse, setOpenCourse] = useState<string | null>(null);
   const [requesting, setRequesting] = useState<Course | null>(null);
   const [view, setViewState] = useState<View>("cards");
+  // Class times for the mandatory course list (the DSI team's timetable).
+  const tt = useTimetable(user?.year ? db.courses.filter((c) => c.year === user.year).map((c) => c.id) : []);
   useEffect(() => {
     try {
       if (localStorage.getItem(VIEW_KEY) === "table") setViewState("table");
@@ -76,7 +79,13 @@ export default function StudentPage() {
     if (sel)
       return (
         <div className="flex items-center gap-2">
-          <StatusBadge status={sel.status} />
+          {sel.status === "rejected" ? (
+            <StatusBadge status={sel.status} />
+          ) : (
+            <span className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-semibold ${sel.status === "enrolled" ? "border-emerald-400/50 bg-emerald-100 text-emerald-800" : "border-amber-400/50 bg-amber-100 text-amber-800"}`}>
+              <Check className="size-3.5" /> {g.name} ({sel.status === "enrolled" ? t("Enrolled") : t("Pending")})
+            </span>
+          )}
           {isOpen && sel.status !== "rejected" && (
             <button
               onClick={() => confirm(sel.status === "enrolled" ? `Drop ${c.name}? Your seat goes to the next student.` : `Withdraw your request for ${c.name}?`) && drop(sel.id)}
@@ -111,92 +120,102 @@ export default function StudentPage() {
 
   return (
     <>
-      <AppHeader user={user}>
-        <span className="hidden truncate whitespace-nowrap rounded-lg bg-white/15 px-3 py-1.5 text-sm font-semibold lg:inline">
-          {t(term.label)} · {db.programme.short}
-        </span>
-      </AppHeader>
+      <AppHeader user={user} />
 
       <main className="mx-auto max-w-6xl px-5 py-8">
         {/* Who I am, where I am, what's open */}
-        <section className="card overflow-hidden">
-          <div className="grid gap-6 p-6 md:grid-cols-[1fr_auto] md:items-center">
-            <div className="flex items-center gap-4">
-              <Avatar user={user} size={64} className="hidden sm:grid" />
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-brand">
-                  {db.programme.short} · {t(term.label)}
-                </p>
-                <div className="mt-1 flex items-center gap-3">
-                  <h1 className="font-display text-3xl font-bold">{t("Hi")} {user.name.split(" ")[0]}</h1>
-                  <RoundPill round={round} />
-                </div>
-                <p className="mt-1 text-ink/60">
-                  {t(roundTitle(round))}: {fmtDate(round.opensAt)} → {fmtDate(round.closesAt)}
-                </p>
-                <Link href="/profile#programme" className="mt-1 inline-block text-sm font-semibold text-brand hover:underline">
-                  {t("About my Master's →")}
+        <section className="card overflow-hidden bg-[radial-gradient(600px_220px_at_100%_0%,rgba(166,25,46,0.10),transparent_70%)]">
+          <div className="flex items-center gap-4 p-6">
+            <Avatar user={user} size={60} className="hidden ring-2 ring-brand/60 ring-offset-2 ring-offset-white sm:grid" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-brand">
+                {db.programme.short} · {t(term.label)}
+              </p>
+              <div className="mt-1 flex items-center gap-3">
+                <h1 className="font-display text-3xl font-bold">{t("Hi")} {user.name.split(" ")[0]}</h1>
+                <RoundPill round={round} />
+              </div>
+              <p className="mt-1 text-sm text-ink/55">
+                {t(roundTitle(round))}: {fmtDate(round.opensAt)} → {fmtDate(round.closesAt)}
+                <Link href="/profile#programme" className="ml-3 inline-flex items-center gap-0.5 font-semibold text-brand hover:underline">
+                  {t("About my Master's")} <ArrowUpRight className="size-3.5" />
                 </Link>
-              </div>
-            </div>
-            <div className="flex items-center gap-2 rounded-xl bg-paper px-4 py-3">
-              <CalendarClock className="size-5 text-ink/50" />
-              <div className="text-sm">
-                {state === "open" && <>{t("Closes in")} <b className="text-lg"><Countdown to={round.closesAt} /></b></>}
-                {state === "upcoming" && <>{t("Opens in")} <b className="text-lg"><Countdown to={round.opensAt} /></b></>}
-                {state === "closed" && <span className="font-semibold">{t("Selection closed")}</span>}
-              </div>
+              </p>
             </div>
           </div>
 
-          {/* Per-Opção progress */}
-          <div className="border-t border-line bg-paper/60 px-6 py-4">
-            <div className="flex flex-wrap items-center gap-2">
-              {groups.map((g) => {
-                const sel = db.selections.find(
-                  (s) => s.studentId === user.id && s.status !== "rejected" && db.courses.find((c) => c.id === s.courseId)?.groupId === g.id,
-                );
-                const c = sel && db.courses.find((c) => c.id === sel.courseId);
-                const { r, st } = slotState(g);
-                const tone = sel?.status === "enrolled" ? "border-emerald-300 bg-emerald-50" : sel ? "border-amber-300 bg-amber-50" : st === "upcoming" ? "border-ink/10 bg-ink/5 text-ink/50" : "border-dashed border-ink/25 bg-white";
-                return (
-                  <div key={g.id} className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-sm ${tone}`}>
-                    <span className="font-semibold">{g.name}</span>
-                    <span className="text-ink/40">·</span>
+          {/* One box per Opção, then the ECTS progress */}
+          <div className="grid gap-3 border-t border-line px-6 py-5 md:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+            {groups.map((g) => {
+              const sel = db.selections.find(
+                (s) => s.studentId === user.id && s.status !== "rejected" && db.courses.find((c) => c.id === s.courseId)?.groupId === g.id,
+              );
+              const c = sel && db.courses.find((c) => c.id === sel.courseId);
+              const { r, st } = slotState(g);
+              const tone = sel?.status === "enrolled" ? "border-emerald-400/60 bg-emerald-50" : sel ? "border-amber-400/70 bg-amber-50" : st === "upcoming" ? "border-line bg-paper text-ink/50" : "border-dashed border-ink/25";
+              const jump = () => document.getElementById(`slot-${g.id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
+              return (
+                <div key={g.id} className={`flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm ${tone}`}>
+                  <div className="min-w-0 flex-1">
+                    <p className="flex items-center gap-1.5">
+                      <b className={sel ? (sel.status === "enrolled" ? "text-emerald-800" : "text-amber-800") : ""}>{g.name}</b>
+                      {sel && (
+                        <span className={`rounded px-1.5 py-px text-[10px] font-bold ${sel.status === "enrolled" ? "bg-emerald-200/70 text-emerald-900" : "bg-amber-200/70 text-amber-900"}`}>
+                          {sel.status === "enrolled" ? t("enrolled") : t("pending")}
+                        </span>
+                      )}
+                      {!c && st !== "upcoming" && <span className="text-xs text-brand">· {t("choose")} {g.ects} ECTS</span>}
+                    </p>
                     {c ? (
-                      <>
-                        <span className="max-w-[16rem] truncate">{c.name}</span>
-                        {sel!.status === "enrolled" ? <Check className="size-4 text-emerald-600" /> : <span className="text-xs text-amber-700">{t("pending")}</span>}
-                      </>
+                      <p className="truncate text-ink/75">{c.name}</p>
                     ) : st === "upcoming" ? (
-                      <span className="inline-flex items-center gap-1"><Lock className="size-3.5" /> {t("opens")} {r && fmtDay(r.opensAt)}</span>
-                    ) : (
-                      <span className="text-ink/50">{t("choose")} {g.ects} ECTS</span>
-                    )}
+                      <p className="inline-flex items-center gap-1 text-xs"><Lock className="size-3" /> {t("opens")} {r && fmtDay(r.opensAt)}</p>
+                    ) : null}
                   </div>
-                );
-              })}
-              <span className="ml-auto text-sm">
-                {enrolled >= need ? (
-                  <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
-                    <BadgeCheck className="size-4" /> {t("All options confirmed")}
-                  </span>
-                ) : (
-                  <span className="text-ink/60">
-                    <b className="text-ink">{enrolled}</b>/{need} {t("option ECTS confirmed")}
-                    {pending > 0 && <span className="text-amber-700"> · {pending} {t("pending")}</span>}
-                  </span>
-                )}
+                  {c && st === "open" && (
+                    <>
+                      <button onClick={jump} className="rounded-md border border-amber-500/40 bg-white/70 px-2 py-1 text-xs font-semibold hover:bg-white">{t("Change")}</button>
+                      <button
+                        onClick={() => confirm(sel!.status === "enrolled" ? `Drop ${c.name}? Your seat goes to the next student.` : `Withdraw your request for ${c.name}?`) && drop(sel!.id)}
+                        className="rounded-md p-1 text-ink/45 hover:text-brand"
+                        aria-label={`Drop ${c.name}`}
+                      >
+                        <X className="size-4" />
+                      </button>
+                    </>
+                  )}
+                  {!c && st === "open" && (
+                    <button onClick={jump} className="inline-flex items-center gap-1 rounded-md border border-brand/40 px-2 py-1 text-xs font-semibold text-brand hover:bg-brand/5">
+                      <Plus className="size-3.5" /> {t("Select")}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+            <div className="flex flex-col justify-center gap-2 text-sm">
+              {enrolled >= need ? (
+                <span className="inline-flex items-center gap-1 font-semibold text-emerald-700">
+                  <BadgeCheck className="size-4" /> {t("All options confirmed")}
+                </span>
+              ) : (
+                <span className="text-ink/60">
+                  <b className="text-ink">{enrolled}</b>/{need} {t("option ECTS confirmed")}
+                  {pending > 0 && <span className="font-semibold text-amber-600"> · {pending} {t("pending")}</span>}
+                </span>
+              )}
+              <span className="relative h-1.5 overflow-hidden rounded-full bg-line">
+                <span className="absolute inset-y-0 left-0 rounded-full bg-emerald-500" style={{ width: `${need ? Math.min(100, (enrolled / need) * 100) : 0}%` }} />
+                <span className="absolute inset-y-0 rounded-full bg-amber-400" style={{ left: `${need ? Math.min(100, (enrolled / need) * 100) : 0}%`, width: `${need ? Math.min(100, (pending / need) * 100) : 0}%` }} />
               </span>
             </div>
-            {db.selections
-              .filter((s) => s.studentId === user.id && s.note && db.courses.find((c) => c.id === s.courseId)?.year === year)
-              .map((s) => (
-                <p key={s.id} className="mt-3 rounded-lg bg-white px-3 py-2 text-sm">
-                  <b>{db.courses.find((c) => c.id === s.courseId)?.name}</b> — director&apos;s note: “{s.note}”
-                </p>
-              ))}
           </div>
+          {db.selections
+            .filter((s) => s.studentId === user.id && s.note && db.courses.find((c) => c.id === s.courseId)?.year === year)
+            .map((s) => (
+              <p key={s.id} className="mx-6 mb-4 rounded-lg bg-paper px-3 py-2 text-sm">
+                <b>{db.courses.find((c) => c.id === s.courseId)?.name}</b> — {t("note")}: “{s.note}”
+              </p>
+            ))}
         </section>
 
         {/* Announcements */}
@@ -216,27 +235,8 @@ export default function StudentPage() {
           </section>
         )}
 
-        {/* View switch */}
-        <div className="mt-10 flex justify-end">
-          <div className="flex gap-1 rounded-xl border border-line bg-white p-1 text-sm" role="group" aria-label={t("View")}>
-            {([
-              ["cards", LayoutGrid, "Cards"],
-              ["table", List, "Table"],
-            ] as const).map(([v, Icon, label]) => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                aria-pressed={view === v}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${view === v ? "bg-brand text-white" : "text-ink/60 hover:text-ink"}`}
-              >
-                <Icon className="size-4" /> {t(label)}
-              </button>
-            ))}
-          </div>
-        </div>
-
         {/* One block per semester: mandatory courses first, then each Opção */}
-        {semesters.map((sem) => {
+        {semesters.map((sem, i) => {
           const status = semesterStatus(sem, now);
           const mandatory = yearCourses.filter((c) => !c.groupId && c.semester === sem).sort((a, b) => a.name.localeCompare(b.name));
           const slots = groups.filter((g) => g.semester === sem);
@@ -250,30 +250,90 @@ export default function StudentPage() {
                   ? ["Coming next", "bg-sky-100 text-sky-800"]
                   : ["All year", "bg-violet-100 text-violet-800"];
           return (
-            <section key={sem} className={`mt-6 ${status === "past" ? "opacity-80" : ""}`}>
-              <div className="flex flex-wrap items-center gap-3 border-b-2 border-ink pb-2">
+            <section key={sem} className={`mt-10 ${status === "past" ? "opacity-80" : ""}`}>
+              <div className="flex flex-wrap items-center gap-3">
                 <h2 className="font-display text-2xl font-bold">
                   {t("Year")} {year} · {t(SEM_LABEL[sem])}
                 </h2>
                 <span className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${badge[1]}`}>{t(badge[0])}</span>
-                <span className="ml-auto text-sm text-ink/55">{ects} ECTS</span>
+                <span className="text-sm text-ink/45">· {ects} ECTS {t("total")}</span>
+                {i === 0 && (
+                  <div className="ml-auto flex gap-1 rounded-xl border border-line bg-white p-1 text-sm" role="group" aria-label={t("View")}>
+                    {([
+                      ["cards", LayoutGrid, "Cards"],
+                      ["table", List, "Table"],
+                    ] as const).map(([v, Icon, label]) => (
+                      <button
+                        key={v}
+                        onClick={() => setView(v)}
+                        aria-pressed={view === v}
+                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${view === v ? "bg-brand text-white" : "text-ink/60 hover:text-ink"}`}
+                      >
+                        <Icon className="size-4" /> {t(label)}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {mandatory.length > 0 && (
                 <div className="mt-5">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">{t("Mandatory courses")}</p>
-                  <div className="card mt-2 divide-y divide-line overflow-hidden">
-                    {mandatory.map((c) => (
-                      <button key={c.id} onClick={() => setOpenCourse(c.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-paper/70">
-                        <CourseImage course={c} className="size-11 shrink-0 rounded-lg" />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-sm font-semibold">{c.name}</span>
-                          <span className="block text-xs text-ink/50">{c.area}</span>
-                        </span>
-                        <span className="text-sm text-ink/60">{c.ects} ECTS</span>
-                      </button>
-                    ))}
-                  </div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-ink/50">
+                    {t("Mandatory courses")} ({mandatory.reduce((n, c) => n + c.ects, 0)} ECTS)
+                  </p>
+                  {view === "cards" ? (
+                    <div className="mt-2 grid gap-4 md:grid-cols-2">
+                      {mandatory.map((c) => {
+                        const prof = db.professors.find((p) => p.id === c.professorId);
+                        const times = tt.slots.filter((x) => x.courseId === c.id).map((x) => `${t(DAY_SHORT[x.weekday])} · ${x.starts}–${x.ends}`);
+                        return (
+                          <button key={c.id} onClick={() => setOpenCourse(c.id)} className="card flex flex-col p-4 text-left transition hover:shadow-md">
+                            <span className="flex items-start gap-2">
+                              <span className={`rounded-md border px-2 py-0.5 text-[11px] font-bold ${areaTone(c.name)}`}>
+                                {c.area}
+                                {c.code && ` · ${c.code}`}
+                              </span>
+                              <b className="ml-auto text-xs">{c.ects} ECTS</b>
+                            </span>
+                            <span className="mt-3 font-display text-base font-bold leading-snug">{c.name}</span>
+                            <span className="mt-0.5 truncate text-xs text-ink/50">{[prof && `${prof.title} ${prof.name}`.trim(), ...times].filter(Boolean).join(" · ") || "\u00a0"}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="card mt-2 overflow-x-auto">
+                      <table className="w-full min-w-[640px] text-left text-sm">
+                        <thead className="border-b border-line bg-band/60 text-xs uppercase tracking-wide text-ink/55">
+                          <tr>
+                            <th className="px-4 py-3 font-semibold">{t("Course")}</th>
+                            <th className="px-4 py-3 font-semibold">{t("Area")}</th>
+                            <th className="px-4 py-3 font-semibold">{t("Professor")}</th>
+                            <th className="px-4 py-3 font-semibold">{t("Classes")}</th>
+                            <th className="px-4 py-3 text-right font-semibold">ECTS</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-line">
+                          {mandatory.map((c) => {
+                            const prof = db.professors.find((p) => p.id === c.professorId);
+                            const times = tt.slots.filter((x) => x.courseId === c.id).map((x) => `${t(DAY_SHORT[x.weekday])} ${x.starts}–${x.ends}`);
+                            return (
+                              <tr key={c.id} className="hover:bg-paper/60">
+                                <td className="px-4 py-3">
+                                  <button onClick={() => setOpenCourse(c.id)} className="text-left font-semibold hover:text-brand hover:underline">{c.name}</button>
+                                  {c.code && <span className="block text-xs text-ink/45">{c.code}</span>}
+                                </td>
+                                <td className="px-4 py-3 text-ink/60">{c.area}</td>
+                                <td className="px-4 py-3 text-ink/60">{prof ? `${prof.title} ${prof.name}`.trim() : "—"}</td>
+                                <td className="px-4 py-3 text-ink/60">{times.join(", ") || "—"}</td>
+                                <td className="px-4 py-3 text-right text-ink/60">{c.ects}</td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -342,6 +402,10 @@ export default function StudentPage() {
   );
 }
 
+/** A calm colour per course for its area badge. */
+const AREA_TONES = ["bg-amber-100 border-amber-300 text-amber-900", "bg-sky-100 border-sky-300 text-sky-900", "bg-emerald-100 border-emerald-300 text-emerald-900", "bg-rose-100 border-rose-300 text-rose-900", "bg-violet-100 border-violet-300 text-violet-900"];
+const areaTone = (name: string) => AREA_TONES[[...name].reduce((n, ch) => n + ch.charCodeAt(0), 0) % AREA_TONES.length];
+
 const fmtDay = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
 /** One Opção: its tag, when it opens, and its options as cards or a table. Not-yet-open slots are greyed out. */
@@ -376,7 +440,7 @@ function OptionSlot({
   const list = st === "closed" && chosen.length > 0 && !showAll ? chosen : options;
 
   return (
-    <div className="mt-6">
+    <div className="mt-8 scroll-mt-24" id={`slot-${g.id}`}>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <span className={`rounded-lg px-2.5 py-1 font-display text-base font-bold ${locked ? "bg-ink/10 text-ink/55" : "bg-brand text-white"}`}>{g.name}</span>
         {done && <Check className="size-5 text-emerald-600" />}
@@ -400,32 +464,41 @@ function OptionSlot({
 
       <div className={locked ? "grayscale opacity-60" : ""}>
         {view === "cards" ? (
-          <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2">
             {list.map((c) => {
               const sel = mine(c.id);
               const active = sel && sel.status !== "rejected";
+              const prof = db.professors.find((p) => p.id === c.professorId);
+              const left = seatsLeft(db, c);
               return (
-                <article key={c.id} className={`group card flex flex-col overflow-hidden transition hover:-translate-y-0.5 hover:shadow-lg ${active ? "ring-2 ring-brand" : ""}`}>
-                  <button onClick={() => onOpen(c.id)} className="relative block h-40 overflow-hidden text-left" aria-label={`Open ${c.name}`}>
-                    <CourseImage course={c} className="size-full transition duration-500 group-hover:scale-105" />
-                    <span className="absolute inset-0 bg-gradient-to-t from-ink/70 via-ink/10 to-transparent" />
-                    <span className="absolute left-3 top-3 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-ink">{c.area} · {c.ects} ECTS</span>
+                <article
+                  key={c.id}
+                  className={`card flex flex-col p-4 transition hover:shadow-md ${
+                    active ? (sel!.status === "enrolled" ? "border-emerald-400/70 bg-emerald-50/40" : "border-amber-400/80 bg-amber-50/40") : ""
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-[11px]">
+                    <span className="font-bold uppercase tracking-wide text-brand">
+                      {c.area}
+                      {c.code && ` · ${c.code}`}
+                    </span>
                     {c.requiresApproval && (
-                      <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full bg-violet-600 px-2 py-0.5 text-[11px] font-semibold text-white">
-                        <ShieldQuestion className="size-3" /> {t("Needs acceptance")}
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-violet-700" title={t("Needs acceptance")}>
+                        <ShieldQuestion className="size-3" />
                       </span>
                     )}
-                    <span className="absolute bottom-3 left-3 right-3 font-display text-lg font-bold leading-tight text-white">{c.name}</span>
+                    <span className={`ml-auto ${left === 0 ? "font-semibold text-brand" : "text-ink/50"}`}>
+                      {left} / {c.capacity} {t("spots left")}
+                    </span>
+                    <b className="text-ink">{c.ects} ECTS</b>
+                  </div>
+                  <button onClick={() => onOpen(c.id)} className="mt-2 text-left font-display text-base font-bold leading-snug hover:text-brand">
+                    {c.name}
                   </button>
-                  <div className="flex flex-1 flex-col p-4">
-                    <p className="line-clamp-2 flex-1 text-sm text-ink/65">{c.description}</p>
-                    <div className="mt-4">
-                      <SeatMeter taken={seatsTaken(db, c.id)} capacity={c.capacity} pending={c.requiresApproval ? pendingCount(db, c.id) : 0} />
-                    </div>
-                    <div className="mt-4 flex min-h-10 items-center justify-between gap-2">
-                      <button onClick={() => onOpen(c.id)} className="text-sm font-semibold text-brand hover:underline">{t("Details")}</button>
-                      {action(c)}
-                    </div>
+                  <p className="mt-1 line-clamp-2 flex-1 text-sm text-ink/60">{c.description}</p>
+                  <div className="mt-4 flex min-h-9 items-center gap-2 border-t border-line pt-3">
+                    <span className="min-w-0 flex-1 truncate text-xs text-ink/50">{prof ? `${prof.title} ${prof.name}`.trim() : ""}</span>
+                    {action(c)}
                   </div>
                 </article>
               );

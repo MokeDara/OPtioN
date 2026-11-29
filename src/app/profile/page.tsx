@@ -68,14 +68,10 @@ export default function ProfilePage() {
           <ProfileCard db={db} user={user} showPrivate />
         )}
 
-        {user.programmeId && (
-          <div className="mt-6">
-            <ProgrammeInfo p={db.programme} schoolContact={db.schoolContact} director={directorOf(db, db.programme.id)} />
-          </div>
-        )}
-
+        {/* Password lives with the profile editing, not on the profile itself */}
+        {editing && (
         <form
-          className="card mt-6 p-6"
+          className="card mt-4 p-6"
           onSubmit={(e) => {
             e.preventDefault();
             setPwError("");
@@ -97,6 +93,14 @@ export default function ProfilePage() {
             <button className="btn-ghost">Update password</button>
           </div>
         </form>
+        )}
+
+        {user.programmeId && (
+          <div className="mt-6">
+            <ProgrammeInfo p={db.programme} schoolContact={db.schoolContact} director={directorOf(db, db.programme.id)} folded />
+          </div>
+        )}
+
       </main>
     </>
   );

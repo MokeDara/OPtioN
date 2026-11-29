@@ -1,4 +1,12 @@
-export type Year = 1 | 2;
+/** Year of study: Master's have 2, a Bachelor's 3 (up to 5). */
+export type Year = 1 | 2 | 3 | 4 | 5;
+
+/** A department of the School that runs degrees (e.g. Department of Information Systems). */
+export interface Department {
+  id: string;
+  name: string;
+  short?: string; // e.g. DSI
+}
 export type Semester = "S1" | "S2" | "A"; // A = annual
 
 /** admin = DSI team (portal); director/assistant = programme staff; student. */
@@ -69,12 +77,16 @@ export interface Announcement {
   pinned?: boolean;
   createdAt: string;
   authorId: string;
+  /** Set → a professor's message to the students of this one course only. */
+  courseId?: string;
 }
 
 /** A programme (e.g. MEGSI) run by a department of the Department of Information Systems. */
 export interface Programme {
   id: string;
-  department: string; // e.g. "Department of Information Systems"
+  department: string; // e.g. "Department of Information Systems" — a Department's name
+  /** Years of study: 2 for a Master's, 3 for a Bachelor's. */
+  years?: number;
   name: string;
   short: string;
   degree: string;
@@ -219,6 +231,7 @@ export interface DB {
   school: string; // "Department of Information Systems"
   schoolContact?: string; // address, phone, email of the department
   programmes: Programme[];
+  departments: Department[];
   /** The programme this view is about (set by scope()); for unscoped data, the first programme. */
   programme: Programme;
   users: User[];

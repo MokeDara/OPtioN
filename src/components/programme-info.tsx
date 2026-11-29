@@ -1,14 +1,15 @@
 "use client";
 import { Briefcase, Building2, ChevronDown, GraduationCap, Mail, MapPin, Phone, Target } from "lucide-react";
 import type { Programme, User } from "@/lib/types";
+import { useT } from "@/lib/prefs";
 
 function Section({ icon: Icon, title, children, open = false }: { icon: typeof Target; title: string; children: React.ReactNode; open?: boolean }) {
   return (
-    <details className="group border-t border-line" open={open}>
+    <details className="group/sec border-t border-line" open={open}>
       <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-4 font-display font-bold hover:bg-paper/60 [&::-webkit-details-marker]:hidden">
         <Icon className="size-5 text-brand" />
         <span className="flex-1">{title}</span>
-        <ChevronDown className="size-4 text-ink/40 transition group-open:rotate-180" />
+        <ChevronDown className="size-4 text-ink/40 transition group-open/sec:rotate-180" />
       </summary>
       <div className="px-6 pb-5 text-sm leading-relaxed text-ink/80">{children}</div>
     </details>
@@ -17,7 +18,9 @@ function Section({ icon: Icon, title, children, open = false }: { icon: typeof T
 
 /** The official page of a Master's degree, as students see it on their profile. */
 /** director: the live course-director account — replaces the typed "Course Director" contact so a change of director shows at once. */
-export function ProgrammeInfo({ p, schoolContact, director }: { p: Programme; schoolContact?: string; director?: User }) {
+/** folded: only the red header shows; facts, contacts and description open from a dropdown (student profile). */
+export function ProgrammeInfo({ p, schoolContact, director, folded = false }: { p: Programme; schoolContact?: string; director?: User; folded?: boolean }) {
+  const t = useT();
   const contacts = [
     ...(director ? [{ role: "Course Director", name: director.name, email: director.email, phone: undefined as string | undefined }] : []),
     ...(p.contacts ?? []).filter((c) => !(director && c.role === "Course Director")),
@@ -30,18 +33,8 @@ export function ProgrammeInfo({ p, schoolContact, director }: { p: Programme; sc
     ["Location", p.location],
     ["Scientific area", p.scientificArea],
   ];
-  return (
-    <section id="programme" className="card scroll-mt-24 overflow-hidden">
-      <div className="bg-[linear-gradient(120deg,#7e1222_0%,#a6192e_45%,#e2675b_100%)] px-6 py-6 text-white">
-        <p className="text-xs font-semibold uppercase tracking-wider text-white/75">
-          My Master&apos;s{p.academicYear && ` · ${p.academicYear}`}
-        </p>
-        <h2 className="mt-1 font-display text-2xl font-bold leading-tight">{p.name}</h2>
-        <p className="mt-1 flex items-center gap-1.5 text-sm text-white/80">
-          <Building2 className="size-4" /> {p.short} · {p.department}
-        </p>
-      </div>
-
+  const details = (
+    <>
       <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-3">
         {facts
           .filter(([, v]) => v !== undefined && v !== "")
@@ -110,6 +103,31 @@ export function ProgrammeInfo({ p, schoolContact, director }: { p: Programme; sc
         <p className="flex items-start gap-2 border-t border-line px-6 py-4 text-xs text-ink/50">
           <MapPin className="mt-0.5 size-3.5 shrink-0" /> {schoolContact}
         </p>
+      )}
+    </>
+  );
+  return (
+    <section id="programme" className="card scroll-mt-24 overflow-hidden">
+      <div className="bg-[linear-gradient(120deg,#7e1222_0%,#a6192e_45%,#e2675b_100%)] px-6 py-6 text-white">
+        <p className="text-xs font-semibold uppercase tracking-wider text-white/75">
+          My Master&apos;s{p.academicYear && ` · ${p.academicYear}`}
+        </p>
+        <h2 className="mt-1 font-display text-2xl font-bold leading-tight">{p.name}</h2>
+        <p className="mt-1 flex items-center gap-1.5 text-sm text-white/80">
+          <Building2 className="size-4" /> {p.short} · {t(p.department)}
+        </p>
+      </div>
+
+      {folded ? (
+        <details className="group/more">
+          <summary className="flex cursor-pointer list-none items-center gap-2 px-6 py-3.5 text-sm font-semibold text-ink/70 hover:bg-paper/60 [&::-webkit-details-marker]:hidden">
+            <span className="flex-1">Details, contacts and description</span>
+            <ChevronDown className="size-4 text-ink/40 transition group-open/more:rotate-180" />
+          </summary>
+          <div className="border-t border-line">{details}</div>
+        </details>
+      ) : (
+        details
       )}
     </section>
   );

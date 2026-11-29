@@ -1,7 +1,9 @@
 "use client";
-import { useRef } from "react";
-import { Camera, Cake, GraduationCap, ImagePlus, Link2, Sparkles, Trash2 } from "lucide-react";
-import { optionFor, studentTerm } from "@/lib/logic";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { ArrowUpRight, Camera, Cake, Check, Clock3, Copy, GraduationCap, ImagePlus, Layers, Link2, Mail, ShieldCheck, Sparkles, Trash2 } from "lucide-react";
+import { optionFor, studentTerm, yearsOf } from "@/lib/logic";
+import { useStore } from "@/lib/store";
 import type { DB, User, Year } from "@/lib/types";
 
 // ───────────── images ─────────────
@@ -133,6 +135,7 @@ export function ImageInput({
 // ───────────── profile form (sign-up + edit) ─────────────
 
 export function ProfileFields({ u, set, onError }: { u: User; set: (patch: Partial<User>) => void; onError: (m: string) => void }) {
+  const { school } = useStore();
   const student = u.role === "student";
   return (
     <div className="space-y-5">
@@ -147,8 +150,9 @@ export function ProfileFields({ u, set, onError }: { u: User; set: (patch: Parti
             <label className="label" htmlFor="pf-year">Level</label>
             <select id="pf-year" className="input" value={u.year ?? ""} onChange={(e) => set({ year: Number(e.target.value) as Year })} required>
               <option value="" disabled>Choose…</option>
-              <option value={1}>1st year</option>
-              <option value={2}>2nd year</option>
+              {yearsOf(school.programmes.find((p) => p.id === u.programmeId)).map((y) => (
+                <option key={y} value={y}>{["", "1st", "2nd", "3rd", "4th", "5th"][y]} year</option>
+              ))}
             </select>
           </div>
         ) : (
@@ -200,102 +204,204 @@ export function ProfileFields({ u, set, onError }: { u: User; set: (patch: Parti
 
 // ───────────── profile card (read-only) ─────────────
 
+
+/** A small card of the profile grid: icon + label, the value, and an optional footer line. */
+function Tile({ icon: Icon, label, badge, children, foot }: { icon: typeof Sparkles; label: string; badge?: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
+  return (
+    <div className="card flex flex-col p-5">
+      <div className="flex items-center gap-2.5">
+        <span className="grid size-8 place-items-center rounded-lg bg-brand/10 text-brand">
+          <Icon className="size-4" />
+        </span>
+        <p className="flex-1 text-[11px] font-bold uppercase tracking-wider text-ink/50">{label}</p>
+        {badge}
+      </div>
+      <div className="mt-3 flex-1">{children}</div>
+      {foot && <div className="mt-4 flex items-center justify-between gap-2 border-t border-dashed border-line pt-3 text-xs text-ink/50">{foot}</div>}
+    </div>
+  );
+}
+
+function CopyButton({ text, label, className = "" }: { text: string; label?: string; className?: string }) {
+  const [done, setDone] = useState(false);
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void navigator.clipboard?.writeText(text).then(() => {
+          setDone(true);
+          setTimeout(() => setDone(false), 1500);
+        });
+      }}
+      className={`inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1 text-xs font-semibold text-ink/70 hover:text-ink ${className}`}
+      title={`Copy ${text}`}
+    >
+      {done ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+      {done ? "Copied" : label ?? text}
+    </button>
+  );
+}
+
 const age = (dob: string) => {
   const d = new Date(dob);
   const now = new Date();
   return now.getFullYear() - d.getFullYear() - (now < new Date(now.getFullYear(), d.getMonth(), d.getDate()) ? 1 : 0);
 };
 
+/** A person's profile: banner + who they are, then their details as cards, then (students) where they stand this semester. */
 export function ProfileCard({ db, user, showPrivate = false }: { db: DB; user: User; showPrivate?: boolean }) {
+  const { user: me } = useStore();
   const student = user.role === "student";
-  const groups = db.groups.filter((g) => student && g.year <= (user.year ?? 0)).sort((a, b) => a.name.localeCompare(b.name));
+  const prog = db.programmes.find((p) => p.id === user.programmeId) ?? (student ? db.programme : undefined);
+  const term = studentTerm(user, new Date());
+  const self = me?.id === user.id;
+
+  // This semester: mandatory ECTS and each Opção of the student's year that runs now (or all year).
+  const year = user.year;
+  const semCourses = year ? db.courses.filter((c) => c.programmeId === user.programmeId && c.year === year && (c.semester === term.semester || c.semester === "A")) : [];
+  const mandatoryEcts = semCourses.filter((c) => !c.groupId).reduce((n, c) => n + c.ects, 0);
+  const semSlots = year ? db.groups.filter((g) => g.programmeId === user.programmeId && g.year === year && (g.semester === term.semester || g.semester === "A")) : [];
+  const semEcts = mandatoryEcts + semSlots.reduce((n, g) => n + g.ects, 0);
+  // Every Opção of the year (both semesters), with every course chosen in it — an Opção can hold several.
+  const slots = year
+    ? db.groups
+        .filter((g) => g.programmeId === user.programmeId && g.year === year)
+        .sort((a, b) => a.semester.localeCompare(b.semester) || a.name.localeCompare(b.name))
+    : [];
+  const picksFor = (groupId: string): { course: { id: string; name: string }; status: "enrolled" | "pending" | "completed" }[] => {
+    const live = db.selections
+      .filter((x) => x.studentId === user.id && x.status !== "rejected")
+      .map((x) => ({ x, c: db.courses.find((c) => c.id === x.courseId) }))
+      .filter((p) => p.c?.groupId === groupId)
+      .map((p) => ({ course: p.c!, status: p.x.status as "enrolled" | "pending" }));
+    if (live.length) return live;
+    const past = optionFor(db, user, groupId);
+    return past?.status === "completed" ? [{ course: past.course, status: "completed" }] : [];
+  };
+  const registered = slots.reduce((n, g) => n + picksFor(g.id).length, 0);
+
   return (
-    <div className="card overflow-hidden">
-      <div className="h-24 bg-[linear-gradient(120deg,#a6192e_0%,#d9475a_55%,#f2a65a_100%)]" />
-      <div className="px-6 pb-6">
-        <div className="-mt-12 flex flex-wrap items-end gap-4">
-          <Avatar user={user} size={96} className="ring-4 ring-white" />
-          <div className="translate-y-3">
+    <div className="space-y-4">
+      {/* Banner + identity + bio */}
+      <div className="card overflow-hidden">
+        <div className="h-28 bg-[linear-gradient(120deg,#a6192e_0%,#d9475a_55%,#f2a65a_100%)]" />
+        <div className="px-6 pb-6">
+          <div className="-mt-14 flex flex-wrap items-end gap-3">
+            <Avatar user={user} size={104} className="ring-4 ring-white" />
+            <div className="ml-auto flex flex-wrap items-center gap-2 pb-1">
+              {student && <CopyButton text={user.username} className="font-mono" />}
+              {student ? (
+                <span className="rounded-lg border border-brand/30 bg-brand/10 px-2.5 py-1 text-xs font-semibold text-brand" title="Follows the academic calendar — updates on its own">
+                  {term.label}
+                </span>
+              ) : (
+                user.title && <span className="rounded-lg border border-line px-2.5 py-1 text-xs font-semibold text-ink/65">{user.title}</span>
+              )}
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
             <h2 className="font-display text-2xl font-bold leading-tight">{user.name}</h2>
-            <p className="text-sm text-ink/60">
-              {student ? `${user.username} · ${db.programme.short}` : user.title ?? "Course director"}
-            </p>
-            {student && (
-              <span className="mt-1.5 inline-flex rounded-full bg-brand/10 px-2.5 py-0.5 text-xs font-semibold text-brand" title="Follows the academic calendar — updates on its own">
-                {studentTerm(user, new Date()).label}
-              </span>
-            )}
+            {prog && <span className="rounded-md bg-paper px-2 py-0.5 text-[11px] font-bold text-ink/65">{prog.short}</span>}
           </div>
-        </div>
-        {user.bio && <p className="mt-6 text-lg">{user.bio}</p>}
+          <p className="text-sm text-ink/55">{student ? prog?.name : user.title ?? "Staff"}</p>
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          {student && user.aspiration && (
-            <div className="flex gap-3 rounded-xl bg-paper p-3">
-              <Sparkles className="mt-0.5 size-5 shrink-0 text-brand" />
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Wants to become</p>
-                <p className="font-medium">{user.aspiration}</p>
-              </div>
-            </div>
-          )}
-          {student && user.bachelor?.degree && (
-            <div className="flex gap-3 rounded-xl bg-paper p-3">
-              <GraduationCap className="mt-0.5 size-5 shrink-0 text-brand" />
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Bachelor&apos;s</p>
-                <p className="font-medium">{user.bachelor.degree}</p>
-                <p className="text-xs text-ink/55">{[user.bachelor.institution, user.bachelor.graduated].filter(Boolean).join(" · ")}</p>
-              </div>
-            </div>
-          )}
-          {showPrivate && user.dob && (
-            <div className="flex gap-3 rounded-xl bg-paper p-3">
-              <Cake className="mt-0.5 size-5 shrink-0 text-brand" />
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Date of birth</p>
-                <p className="font-medium">
-                  {new Date(user.dob).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })} · {age(user.dob)}
-                </p>
-              </div>
+          {(user.bio || user.about) && (
+            <div className="mt-5 border-t border-line pt-4">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-ink/50">About &amp; bio</p>
+              {user.bio && <p className="mt-2 text-lg leading-snug">{user.bio}</p>}
+              {user.about && <p className="mt-1.5 whitespace-pre-line text-sm text-ink/65">{user.about}</p>}
             </div>
           )}
         </div>
+      </div>
 
-        {user.about && (
-          <div className="mt-5">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">About</p>
-            <p className="mt-1 whitespace-pre-line text-ink/80">{user.about}</p>
-          </div>
+      {/* Details */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        {student && (
+          <Tile icon={Sparkles} label="Wants to become">
+            {user.aspiration ? <p className="font-display text-lg font-bold">{user.aspiration}</p> : <p className="text-sm text-ink/40">Not added yet</p>}
+          </Tile>
         )}
+        {student && (
+          <Tile icon={GraduationCap} label="Bachelor's" foot={<span>Academic entry qualification</span>}>
+            {user.bachelor?.degree ? (
+              <>
+                <p className="font-display text-lg font-bold">{user.bachelor.degree}</p>
+                <p className="text-xs text-ink/55">{[user.bachelor.institution, user.bachelor.graduated].filter(Boolean).join(" · ")}</p>
+              </>
+            ) : (
+              <p className="text-sm text-ink/40">Not added yet</p>
+            )}
+          </Tile>
+        )}
+        {showPrivate && user.dob && (
+          <Tile
+            icon={Cake}
+            label="Date of birth"
+            badge={<span className="rounded-full border border-line px-2 py-0.5 text-[11px] font-bold">{age(user.dob)} yrs</span>}
+            foot={<span>{student ? "Seen by you and your course team" : "Seen by you and the DSI team"}</span>}
+          >
+            <p className="font-display text-lg font-bold">{new Date(user.dob).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}</p>
+          </Tile>
+        )}
+        <Tile
+          icon={Mail}
+          label="Email"
+          badge={<CopyButton text={user.email} label="Copy" />}
+          foot={
+            <span className="inline-flex items-center gap-1.5 text-emerald-700">
+              <ShieldCheck className="size-3.5" /> {student ? "Visible to course directors & professors" : "Visible to students and staff"}
+            </span>
+          }
+        >
+          <p className="break-all font-display text-lg font-bold">{user.email}</p>
+        </Tile>
+      </div>
 
-        {groups.length > 0 && (
-          <div className="mt-6">
-            <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Options</p>
-            <div className="mt-2 divide-y divide-line rounded-xl border border-line">
-              {groups.map((g) => {
-                const o = optionFor(db, user, g.id);
-                return (
-                  <div key={g.id} className="flex items-center justify-between gap-3 px-3 py-2.5 text-sm">
-                    <span className="w-20 shrink-0 font-semibold">{g.name}</span>
-                    <span className="flex-1 truncate">{o ? o.course.name : <span className="text-ink/35">Not chosen yet</span>}</span>
-                    {o && (
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-xs font-semibold ${
-                          o.status === "pending" ? "bg-amber-100 text-amber-800" : o.status === "completed" ? "bg-ink/10 text-ink/60" : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {o.status === "completed" ? "Completed" : o.status === "pending" ? "Pending" : "Enrolled"}
-                      </span>
-                    )}
-                  </div>
+      {/* Where the student stands this semester */}
+      {student && year && (semEcts > 0 || slots.length > 0) && (
+        <div className="card flex flex-wrap items-center gap-4 p-5">
+          <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">
+            <Layers className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <p className="flex flex-wrap items-center gap-2 font-semibold">
+              Current enrollment · {prog?.short} · Year {year}
+              <span className={`rounded-md px-2 py-0.5 text-[11px] font-bold ${registered ? "bg-brand/10 text-brand" : "bg-paper text-ink/55"}`}>
+                {registered} option{registered === 1 ? "" : "s"} registered
+              </span>
+              {semEcts > 0 && (
+                <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800">
+                  {term.semester}: {mandatoryEcts} / {semEcts} mandatory ECTS
+                </span>
+              )}
+            </p>
+            <p className="mt-1.5 flex flex-col gap-1 text-xs">
+              {slots.map((g) => {
+                const picks = picksFor(g.id);
+                const sem = g.semester === "A" ? "Year" : g.semester;
+                return picks.length ? (
+                  picks.map((o) => (
+                    <span key={g.id + o.course.id} className={`inline-flex items-center gap-1 font-semibold ${o.status === "pending" ? "text-amber-700" : "text-emerald-700"}`}>
+                      {o.status === "pending" ? <Clock3 className="size-3.5" /> : <Check className="size-3.5" />} {g.name} ({sem}): {o.course.name} ({o.status === "pending" ? "Pending" : o.status === "completed" ? "Completed" : "Enrolled"})
+                    </span>
+                  ))
+                ) : (
+                  <span key={g.id} className="text-ink/50">
+                    {g.name} ({sem}): {g.ects} ECTS unselected
+                  </span>
                 );
               })}
-            </div>
+              {slots.length === 0 && <span className="text-ink/50">No options to choose this year.</span>}
+            </p>
           </div>
-        )}
-        <p className="mt-5 text-xs text-ink/40">{user.email}</p>
-      </div>
+          {self && (
+            <Link href="/student" className="btn-ghost py-1.5 text-sm">
+              Manage options <ArrowUpRight className="size-4" />
+            </Link>
+          )}
+        </div>
+      )}
     </div>
   );
 }

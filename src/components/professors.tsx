@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
-import { Download, Mail, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { BookOpen, Download, Mail, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { fmtDate } from "@/components/ui";
 import { CourseImage } from "@/components/course-detail";
 import { Avatar, ImageInput } from "@/components/profile";
 import { download, slug } from "@/components/staff";
 import { useStore } from "@/lib/store";
-import { courseListCsv, deleteProfessor, lastListSent, professorsTeaching, saveProfessor, seatsTaken, sendCourseList, uid } from "@/lib/logic";
+import { courseListCsv, deleteProfessor, lastListSent, professorsTeaching, saveProfessor, seatsTaken, sendCourseList, setProfessorCourses, uid } from "@/lib/logic";
 import type { Professor } from "@/lib/types";
 
 /** The department's professors. The portal can edit; course directors can view and send lists. */
@@ -87,8 +87,53 @@ export function Professors({ canEdit, onlyProgramme = false }: { canEdit: boolea
   );
 }
 
+/** Tick the courses someone teaches — a professor can teach several, across Master's. */
+export function CoursePicker({ value, onChange, programmeId }: { value: string[]; onChange: (ids: string[]) => void; programmeId?: string }) {
+  const { school } = useStore();
+  const [q, setQ] = useState("");
+  const progs = school.programmes.filter((p) => !programmeId || p.id === programmeId);
+  const toggle = (id: string) => onChange(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]);
+  return (
+    <div className="rounded-xl border border-line">
+      <div className="border-b border-line p-2">
+        <input className="input py-1.5 text-sm" placeholder="Find a course" value={q} onChange={(e) => setQ(e.target.value)} />
+      </div>
+      <div className="max-h-64 overflow-y-auto p-2">
+        {progs.map((pr) => {
+          const list = school.courses
+            .filter((c) => c.programmeId === pr.id && c.name.toLowerCase().includes(q.toLowerCase()))
+            .sort((a, b) => a.year - b.year || a.semester.localeCompare(b.semester) || a.name.localeCompare(b.name));
+          if (!list.length) return null;
+          return (
+            <div key={pr.id} className="mb-2">
+              <p className="px-2 py-1 text-[11px] font-bold uppercase tracking-wide text-brand">{pr.short}</p>
+              {list.map((c) => {
+                const g = school.groups.find((x) => x.id === c.groupId);
+                const other = c.professorId && !value.includes(c.id) ? school.professors.find((x) => x.id === c.professorId) : undefined;
+                return (
+                  <label key={c.id} className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-paper">
+                    <input type="checkbox" className="mt-0.5 accent-brand" checked={value.includes(c.id)} onChange={() => toggle(c.id)} />
+                    <span className="min-w-0 flex-1">
+                      {c.name}
+                      <span className="ml-1 text-xs text-ink/45">
+                        Y{c.year} · {c.semester === "A" ? "Annual" : c.semester} · {g ? g.name : "Mandatory"}
+                        {other && ` · now: ${other.name}`}
+                      </span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function ProfessorSheet({ p, canEdit, onEdit, onClose }: { p: Professor; canEdit: boolean; onEdit: () => void; onClose: () => void }) {
-  const { db, act } = useStore();
+  const { db, act, school } = useStore();
+  const [changing, setChanging] = useState<string[] | null>(null);
   const courses = db.courses.filter((c) => c.professorId === p.id).sort((a, b) => a.year - b.year || a.name.localeCompare(b.name));
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/45 p-4 sm:p-10" onClick={onClose}>
@@ -114,8 +159,27 @@ function ProfessorSheet({ p, canEdit, onEdit, onClose }: { p: Professor; canEdit
           <a href={`mailto:${p.email}`} className="mt-5 inline-block text-sm font-semibold text-brand hover:underline">{p.email}</a>
           {p.bio && <p className="mt-2 text-ink/75">{p.bio}</p>}
 
-          <p className="mt-6 text-xs font-semibold uppercase tracking-wide text-ink/50">Courses</p>
-          <div className="mt-2 divide-y divide-line rounded-xl border border-line">
+          <div className="mt-6 flex items-center gap-2">
+            <p className="text-xs font-semibold uppercase tracking-wide text-ink/50">Courses</p>
+            {canEdit && !changing && (
+              <button className="btn-ghost ml-auto py-1 text-xs" onClick={() => setChanging(school.courses.filter((c) => c.professorId === p.id).map((c) => c.id))}>
+                <BookOpen className="size-3.5" /> Change courses
+              </button>
+            )}
+          </div>
+          {changing && (
+            <div className="mt-2 space-y-2">
+              <p className="text-sm text-ink/60">Tick every course {p.name.split(" ")[0]} teaches. A course has one professor, so ticking one taught by someone else moves it here.</p>
+              <CoursePicker value={changing} onChange={setChanging} />
+              <div className="flex justify-end gap-2">
+                <button className="btn-ghost py-1.5 text-sm" onClick={() => setChanging(null)}>Cancel</button>
+                <button className="btn-brand py-1.5 text-sm" onClick={() => act((d) => setProfessorCourses(d, p.id, changing)) && setChanging(null)}>
+                  Save courses
+                </button>
+              </div>
+            </div>
+          )}
+          <div className={`mt-2 divide-y divide-line rounded-xl border border-line ${changing ? "hidden" : ""}`}>
             {courses.length === 0 && <p className="p-4 text-sm text-ink/50">Not teaching any course yet.</p>}
             {courses.map((c) => {
               const last = lastListSent(db, c.id);

@@ -4,7 +4,7 @@
 // the same rules again (row-level security, seat and round checks), so nobody can bypass them.
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
-  AccessRequest, Announcement, CalendarEvent, Course, DB, Email, OptionGroup, Professor, Programme, Round, Selection, SupportTicket, User,
+  AccessRequest, Announcement, CalendarEvent, Course, DB, Department, Email, OptionGroup, Professor, Programme, Round, Selection, SupportTicket, User,
 } from "../types";
 
 type Row = Record<string, unknown>;
@@ -14,7 +14,7 @@ const clean = <T,>(o: Row): T => Object.fromEntries(Object.entries(o).filter(([,
 const nul = (v: unknown) => (v === undefined ? null : v);
 
 interface Spec<T extends { id: string }> {
-  key: "programmes" | "professors" | "users" | "groups" | "courses" | "rounds" | "selections" | "emails" | "events" | "announcements" | "tickets" | "accessRequests";
+  key: "departments" | "programmes" | "professors" | "users" | "groups" | "courses" | "rounds" | "selections" | "emails" | "events" | "announcements" | "tickets" | "accessRequests";
   table: string;
   to: (x: T) => Row;
   from: (r: Row) => T;
@@ -25,16 +25,23 @@ const programmes: Spec<Programme> = {
   table: "programmes",
   to: (p) => ({
     id: p.id, department: p.department, name: p.name, short: p.short, degree: p.degree, ects: p.ects, duration: p.duration, regime: p.regime,
-    academic_year: nul(p.academicYear), location: nul(p.location), scientific_area: nul(p.scientificArea), contacts: p.contacts ?? [],
+    years: p.years ?? 2, academic_year: nul(p.academicYear), location: nul(p.location), scientific_area: nul(p.scientificArea), contacts: p.contacts ?? [],
     description: nul(p.description), learning_outcomes: p.learningOutcomes ?? [], higher_education: nul(p.higherEducation), careers: p.careers ?? [],
     ...(p.createdAt ? { created_at: p.createdAt } : {}),
   }),
   from: (r) =>
     clean<Programme>({
       id: r.id, department: r.department, name: r.name, short: r.short, degree: r.degree, ects: Number(r.ects), duration: r.duration, regime: r.regime,
-      academicYear: r.academic_year, location: r.location, scientificArea: r.scientific_area, contacts: r.contacts, description: r.description,
+      years: r.years === undefined || r.years === null ? undefined : Number(r.years), academicYear: r.academic_year, location: r.location, scientificArea: r.scientific_area, contacts: r.contacts, description: r.description,
       learningOutcomes: r.learning_outcomes, higherEducation: r.higher_education, careers: r.careers, createdAt: r.created_at,
     }),
+};
+
+const departments: Spec<Department> = {
+  key: "departments",
+  table: "departments",
+  to: (d) => ({ id: d.id, name: d.name, short: nul(d.short) }),
+  from: (r) => clean<Department>({ id: r.id, name: r.name, short: r.short }),
 };
 
 const professors: Spec<Professor> = {
@@ -145,12 +152,12 @@ const announcements: Spec<Announcement> = {
   table: "announcements",
   to: (a) => ({
     id: a.id, programme_id: a.programmeId, title: a.title, body: a.body, audience: a.audience, pinned: !!a.pinned, created_at: a.createdAt,
-    author_id: nul(a.authorId || undefined),
+    author_id: nul(a.authorId || undefined), course_id: nul(a.courseId),
   }),
   from: (r) =>
     clean<Announcement>({
       id: r.id, programmeId: r.programme_id, title: r.title, body: r.body, audience: r.audience, pinned: r.pinned, createdAt: r.created_at,
-      authorId: r.author_id ?? "",
+      authorId: r.author_id ?? "", courseId: r.course_id,
     }),
 };
 
@@ -188,13 +195,13 @@ const accessRequests: Spec<AccessRequest> = {
 
 // Order matters: parents are written before the rows that point at them (and deleted after).
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const SPECS: Spec<any>[] = [programmes, professors, users, groups, courses, rounds, selections, events, announcements, tickets, accessRequests, emails];
+const SPECS: Spec<any>[] = [departments, programmes, professors, users, groups, courses, rounds, selections, events, announcements, tickets, accessRequests, emails];
 
 /** A placeholder while no Master's exists yet, so pages that show "the programme" don't break. */
 export const NO_PROGRAMME: Programme = { id: "", department: "", name: "No Master's yet", short: "—", degree: "", ects: 0, duration: "", regime: "" };
 
 export const emptyDB = (): DB => ({
-  version: 0, school: "Department of Information Systems", programmes: [], programme: NO_PROGRAMME, users: [], rounds: [], groups: [], courses: [],
+  version: 0, school: "Department of Information Systems", programmes: [], departments: [], programme: NO_PROGRAMME, users: [], rounds: [], groups: [], courses: [],
   selections: [], emails: [], professors: [], events: [], announcements: [], tickets: [], accessRequests: [], hiddenSeats: {},
 });
 
@@ -209,7 +216,7 @@ export async function loadDB(sb: SupabaseClient, signedIn: boolean): Promise<DB>
     const q = sb.from(table).select("*").limit(5000);
     return order ? q.order(order, { ascending: false }) : q;
   };
-  const [school, progs, profs, grps, crs, rnds, seats] = await Promise.all([
+  const [school, progs, profs, grps, crs, rnds, seats, depts] = await Promise.all([
     sb.from("school_settings").select("*").maybeSingle(),
     all("programmes"),
     all("professors"),
@@ -217,6 +224,8 @@ export async function loadDB(sb: SupabaseClient, signedIn: boolean): Promise<DB>
     all("courses"),
     all("rounds"),
     sb.rpc("seat_counts"),
+    // Departments arrive with 20261129000000_departments.sql; before that, they're read off the degrees.
+    sb.from("departments").select("*").order("name"),
   ]);
   const db = emptyDB();
   const s = must(school, "school") as Row | null;
@@ -226,6 +235,9 @@ export async function loadDB(sb: SupabaseClient, signedIn: boolean): Promise<DB>
   }
   db.programmes = must(progs, "programmes").map((r: Row) => programmes.from(r)).sort((a: Programme, b: Programme) => (a.createdAt ?? "").localeCompare(b.createdAt ?? ""));
   db.professors = must(profs, "professors").map((r: Row) => professors.from(r));
+  db.departments = depts.error
+    ? [...new Set(db.programmes.map((p) => p.department))].map((name) => ({ id: name, name }))
+    : (depts.data ?? []).map((r: Row) => departments.from(r));
   db.groups = must(grps, "option_groups").map((r: Row) => groups.from(r));
   db.courses = must(crs, "courses").map((r: Row) => courses.from(r));
   db.rounds = must(rnds, "rounds").map((r: Row) => rounds.from(r));

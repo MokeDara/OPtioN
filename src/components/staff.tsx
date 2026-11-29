@@ -6,7 +6,7 @@ import { CourseDetail, CourseImage } from "@/components/course-detail";
 import { Avatar, ImageInput, ProfileCard } from "@/components/profile";
 import { useStore } from "@/lib/store";
 import { AREAS } from "@/lib/areas";
-import { courseListCsv, deleteGroup, groupsForYear, lastListSent, pendingCount, professorUnits, saveGroup, sendCourseList, setCourseType, uid } from "@/lib/logic";
+import { courseListCsv, deleteGroup, groupsForYear, lastListSent, pendingCount, professorUnits, saveGroup, sendCourseList, setCourseType, uid, yearsOf } from "@/lib/logic";
 import type { Course, OptionGroup, Semester, User, Year } from "@/lib/types";
 
 export function download(filename: string, text: string) {
@@ -312,10 +312,7 @@ function CourseEditor({ course, onClose }: { course: Course; onClose: () => void
         return i > 0 ? { title: l.slice(0, i).trim(), text: l.slice(i + 1).trim() } : { title: l, text: "" };
       }),
     };
-    // One professor per course, unless the DSI team confirms an exception.
-    const other = c.professorId && c.professorId !== course.professorId ? professorUnits(school, c.professorId, c) : [];
-    const prof = db.professors.find((p) => p.id === c.professorId);
-    if (other.length && !confirm(`${prof?.name} already teaches ${other.join(", ")}. Each professor normally teaches one course — assign ${c.name || "this course"} as well?`)) return;
+    // A professor can teach several courses.
     if (saveCourse({ ...c, details })) onClose();
   };
 
@@ -344,8 +341,9 @@ function CourseEditor({ course, onClose }: { course: Course; onClose: () => void
           <div>
             <label className="label">Year</label>
             <select className="input" value={c.year} onChange={(e) => setC({ ...c, year: Number(e.target.value) as Year, groupId: undefined })}>
-              <option value={1}>Year 1</option>
-              <option value={2}>Year 2</option>
+              {yearsOf(db.programmes.find((p) => p.id === c.programmeId) ?? db.programme).map((y) => (
+                <option key={y} value={y}>Year {y}</option>
+              ))}
             </select>
           </div>
           <div>

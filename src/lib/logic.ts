@@ -1,6 +1,6 @@
 // Pure selection rules. No React, no storage — so they can be tested on their own
 // and later moved to Supabase (database functions / RLS) without changing the UI.
-import type { AccessRequest, Announcement, CalendarEvent, Course, DB, Email, OptionGroup, Professor, Programme, Role, Round, RoundState, Selection, Semester, SupportTicket, TicketStatus, TicketTopic, User, Year } from "./types";
+import type { AccessRequest, Announcement, CalendarEvent, Course, DB, Department, Email, OptionGroup, Professor, Programme, Role, Round, RoundState, Selection, Semester, SupportTicket, TicketStatus, TicketTopic, User, Year } from "./types";
 import { STAFF_ROLES } from "./types";
 
 export type Result = { ok: true; db: DB; message?: string } | { ok: false; error: string };
@@ -92,6 +92,30 @@ export function scope(db: DB, programmeId?: string): DB {
 
 export type NewProgramme = Omit<Programme, "id" | "createdAt">;
 
+/** The years of study of a degree: [1, 2] for a Master's, [1, 2, 3] for a Bachelor's. */
+export function yearsOf(p?: Pick<Programme, "years">): Year[] {
+  const n = Math.min(5, Math.max(1, p?.years ?? 2));
+  return Array.from({ length: n }, (_, i) => (i + 1) as Year);
+}
+
+/** DSI team: remove a department that has no degrees. */
+export function deleteDepartment(db: DB, name: string): Result {
+  const n = db.programmes.filter((p) => p.department === name).length;
+  if (n) return { ok: false, error: `${name} still has ${n} degree${n === 1 ? "" : "s"}. Move or remove them first.` };
+  return { ok: true, db: { ...db, departments: db.departments.filter((d) => d.name !== name) }, message: `${name} removed.` };
+}
+
+/** DSI team: a new department of the School. */
+export function createDepartment(db: DB, name: string, short?: string): Result {
+  const n = name.trim();
+  if (!n) return { ok: false, error: "Enter the department's name." };
+  if (db.departments.some((d) => d.name.toLowerCase() === n.toLowerCase())) return { ok: false, error: `${n} already exists.` };
+  if (/\b(bachelor|master|degree|licenciatura|mestrado)\b/i.test(n))
+    return { ok: false, error: "That looks like a degree, not a department. Add degrees with “New degree” and pick their department." };
+  const d: Department = { id: uid("d"), name: n, short: short?.trim().toUpperCase() || undefined };
+  return { ok: true, db: { ...db, departments: [...db.departments, d].sort((a, b) => a.name.localeCompare(b.name)) }, message: `${n} added. Create its degrees with "New degree".` };
+}
+
 /** The programme's active course director (each Master's has exactly one). */
 export function directorOf(db: DB, programmeId?: string): User | undefined {
   return db.users.find((u) => u.role === "director" && u.programmeId === programmeId && u.active !== false);
@@ -107,12 +131,13 @@ function oneDirector(db: DB, programmeId: string | undefined, exceptUserId?: str
 export function createProgramme(db: DB, input: NewProgramme, now: Date): Result & { programmeId?: string } {
   if (!input.name.trim() || !input.short.trim()) return { ok: false, error: "Enter the programme's name and short name (e.g. MEGSI)." };
   if (!input.department.trim()) return { ok: false, error: "Which department runs it?" };
+  if (db.departments.length && !db.departments.some((d) => d.name === input.department.trim())) return { ok: false, error: "Pick one of the departments (add a new one from the department menu first)." };
   if (db.programmes.some((p) => p.short.toLowerCase() === input.short.trim().toLowerCase())) return { ok: false, error: `${input.short} already exists.` };
   const id = input.short.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") + "-" + uid("").slice(-4);
   const programme: Programme = { ...input, id, name: input.name.trim(), short: input.short.trim().toUpperCase(), department: input.department.trim(), createdAt: now.toISOString() };
   const d = 86_400_000;
   const t = now.getTime();
-  const rounds: Round[] = ([1, 2] as Year[]).map((year) => ({
+  const rounds: Round[] = yearsOf(programme).map((year) => ({
     id: uid("r"),
     programmeId: id,
     year,
@@ -348,7 +373,8 @@ export function dropCourse(db: DB, studentId: string, selectionId: string, now: 
 
 // ───────────────────────── director actions ─────────────────────────
 
-export function decide(db: DB, selectionId: string, approve: boolean, now: Date, note?: string): Result {
+/** by: who decided (the course director, or the course's professor). */
+export function decide(db: DB, selectionId: string, approve: boolean, now: Date, note?: string, by?: string): Result {
   const sel = db.selections.find((s) => s.id === selectionId);
   if (!sel || sel.status !== "pending") return { ok: false, error: "This request is no longer pending." };
   const course = db.courses.find((c) => c.id === sel.courseId)!;
@@ -366,7 +392,7 @@ export function decide(db: DB, selectionId: string, approve: boolean, now: Date,
     [sel.studentId],
     `${approve ? "Accepted" : "Not accepted"}: ${course.code} ${course.name}`,
     approve
-      ? `Hi ${student?.name ?? ""}, ${course.courseDirector} accepted you into ${course.name}. Your seat is confirmed.${note ? ` Note: ${note}` : ""}`
+      ? `Hi ${student?.name ?? ""}, ${by ?? course.courseDirector ?? "The course director"} accepted you into ${course.name}. Your seat is confirmed.${note ? ` Note: ${note}` : ""}`
       : `Hi ${student?.name ?? ""}, your request for ${course.name} was not accepted.${note ? ` Reason: ${note}` : ""} Please pick another optional while the round is open.`,
     now,
   );
@@ -753,6 +779,57 @@ export function postAnnouncement(db: DB, a: Announcement, now: Date, notify: boo
     emails.unshift({ id: uid("mail"), to, kind: "announcement", subject: a.title, body: a.body, sentAt: now.toISOString() });
   }
   return { ok: true, db: { ...db, announcements, emails }, message: exists ? "Announcement updated." : notify ? "Posted and emailed to students." : "Posted." };
+}
+
+/** Who a course message goes to: everyone attached to the course, only enrolled students, or only pending requests. */
+export type MessageAudience = "all" | "enrolled" | "pending";
+
+export function messageRecipients(db: DB, courseId: string, audience: MessageAudience): User[] {
+  return courseRoster(db, courseId)
+    .filter((r) => (audience === "all" ? true : audience === "pending" ? r.status === "pending" : r.status !== "pending"))
+    .map((r) => r.student);
+}
+
+/**
+ * A professor's message to students of one course. It goes to their inbox; when it is for the enrolled students
+ * it is also posted on their Calendar & news (students with only a pending request get the inbox copy).
+ */
+export function postCourseMessage(db: DB, me: User | null, courseId: string, title: string, body: string, now: Date, audience: MessageAudience = "enrolled"): Result {
+  const course = db.courses.find((c) => c.id === courseId);
+  if (!me || !course) return { ok: false, error: "Course not found." };
+  if (!title.trim() || !body.trim()) return { ok: false, error: "Add a subject and a message." };
+  const to = messageRecipients(db, courseId, audience).map((u) => u.id);
+  if (!to.length) return { ok: false, error: `Nobody to send to in ${course.name} yet.` };
+  const mail: Email = { id: uid("mail"), to, kind: "announcement", subject: `${course.name}: ${title.trim()}`, body: `${body.trim()}\n\n— ${me.name}`, sentAt: now.toISOString() };
+  const post = audience !== "pending";
+  const a: Announcement = { id: uid("ann"), programmeId: course.programmeId, courseId, title: title.trim(), body: body.trim(), audience: 0, createdAt: now.toISOString(), authorId: me.id };
+  return {
+    ok: true,
+    db: { ...db, announcements: post ? [a, ...db.announcements] : db.announcements, emails: [mail, ...db.emails] },
+    message: `Sent to ${to.length} student${to.length === 1 ? "" : "s"} of ${course.name}.`,
+  };
+}
+
+/** DSI team: set exactly which courses a professor teaches (a professor can teach several). */
+export function setProfessorCourses(db: DB, professorId: string, courseIds: string[]): Result {
+  const want = new Set(courseIds);
+  const prof = db.professors.find((p) => p.id === professorId);
+  if (!prof) return { ok: false, error: "Professor not found." };
+  const courses = db.courses.map((c) =>
+    want.has(c.id) ? (c.professorId === professorId ? c : { ...c, professorId }) : c.professorId === professorId ? { ...c, professorId: undefined } : c,
+  );
+  return { ok: true, db: { ...db, courses }, message: `${prof.name} now teaches ${want.size} course${want.size === 1 ? "" : "s"}.` };
+}
+
+/** DSI team: correct the courses on a professor's access request before approving it. */
+export function setRequestCourses(db: DB, requestId: string, courseIds: string[]): Result {
+  const req = (db.accessRequests ?? []).find((r) => r.id === requestId);
+  if (!req || req.status !== "pending") return { ok: false, error: "This request was already handled." };
+  return {
+    ok: true,
+    db: { ...db, accessRequests: (db.accessRequests ?? []).map((r) => (r.id === requestId ? { ...r, courseIds } : r)) },
+    message: "Courses updated.",
+  };
 }
 
 export function deleteAnnouncement(db: DB, id: string): Result {

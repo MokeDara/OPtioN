@@ -65,8 +65,51 @@ export function usePrefs() {
 
 export const useT = () => usePrefs().t;
 
+/** Day/night as a two-button switch (sun | moon), for the side menu. */
+export function ThemeSwitch() {
+  const { theme, setTheme, t } = usePrefs();
+  const opt = (v: Theme, Icon: typeof Sun, label: string) => (
+    <button
+      type="button"
+      onClick={() => setTheme(v)}
+      className={`grid size-9 place-items-center rounded-full transition ${theme === v ? "bg-brand text-white shadow" : "text-ink/55 hover:text-ink"}`}
+      aria-label={t(label)}
+      aria-pressed={theme === v}
+      title={t(label)}
+    >
+      <Icon className="size-4" />
+    </button>
+  );
+  return (
+    <div className="inline-flex items-center gap-1 rounded-full border border-line bg-paper p-1">
+      {opt("light", Sun, "Day mode")}
+      {opt("dark", Moon, "Night mode")}
+    </div>
+  );
+}
+
+/** EN | PT as a two-button switch, for sidebars. */
+export function LangSwitch() {
+  const { lang, setLang } = usePrefs();
+  return (
+    <div className="inline-flex items-center gap-0.5 rounded-lg border border-line bg-paper p-0.5 text-[11px] font-bold">
+      {(["en", "pt"] as Lang[]).map((l) => (
+        <button
+          key={l}
+          type="button"
+          onClick={() => setLang(l)}
+          aria-pressed={lang === l}
+          className={`rounded-md px-2 py-1 uppercase transition ${lang === l ? "bg-brand text-white" : "text-ink/55 hover:text-ink"}`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /** PT | EN switch and day/night button. `onBrand` = sitting on the red header. */
-export function PrefsToggle({ onBrand = false, className = "" }: { onBrand?: boolean; className?: string }) {
+export function PrefsToggle({ onBrand = false, className = "", theme: showTheme = true }: { onBrand?: boolean; className?: string; theme?: boolean }) {
   const { lang, setLang, theme, setTheme, t } = usePrefs();
   const wrap = onBrand ? "border-white/25 bg-white/10" : "border-line bg-white/80 backdrop-blur";
   const off = onBrand ? "text-white/75 hover:text-white" : "text-ink/55 hover:text-ink";
@@ -81,7 +124,7 @@ export function PrefsToggle({ onBrand = false, className = "" }: { onBrand?: boo
       >
         {lang}
       </button>
-      <button
+      {showTheme && <button
         type="button"
         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
         className={`grid size-8 place-items-center rounded-lg border transition ${wrap} ${off}`}
@@ -89,7 +132,7 @@ export function PrefsToggle({ onBrand = false, className = "" }: { onBrand?: boo
         title={theme === "dark" ? t("Day mode") : t("Night mode")}
       >
         {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-      </button>
+      </button>}
     </div>
   );
 }

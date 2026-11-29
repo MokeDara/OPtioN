@@ -6,7 +6,7 @@ import { Empty, RoundPill, SeatMeter, fmtDate } from "@/components/ui";
 import { Avatar } from "@/components/profile";
 import { ProfileModal, download } from "@/components/staff";
 import { useStore } from "@/lib/store";
-import { ectsFor, roundTitle, generalList, generalListCsv, incompleteStudents, pendingCount, requiredEcts, seatsLeft, seatsTaken } from "@/lib/logic";
+import { ectsFor, roundTitle, generalList, generalListCsv, incompleteStudents, pendingCount, requiredEcts, seatsLeft, seatsTaken, yearsOf } from "@/lib/logic";
 import type { Round, User, Year } from "@/lib/types";
 
 // ───────────── Approval requests ─────────────
@@ -143,7 +143,7 @@ export function Students({ year: dashYear }: { year: Year }) {
   const [profile, setProfile] = useState<User | null>(null);
   const { groups: allGroups, rows: allRows } = generalList(db, year || undefined);
   const visible = (g: { year: Year }) => !year || g.year <= year;
-  const incomplete = new Set([1, 2].flatMap((y) => incompleteStudents(db, y as Year).map((x) => x.student.id)));
+  const incomplete = new Set(yearsOf(db.programme).flatMap((y) => incompleteStudents(db, y).map((x) => x.student.id)));
   const rows = allRows
     .filter(({ student }) => (student.name + student.username + student.email).toLowerCase().includes(q.toLowerCase()))
     .filter(({ student }) => !onlyIncomplete || incomplete.has(student.id));

@@ -6,13 +6,14 @@ import { ArrowLeft } from "lucide-react";
 import { Logo } from "@/components/ui";
 import { ProfileFields } from "@/components/profile";
 import { useStore } from "@/lib/store";
-import { PrefsToggle } from "@/lib/prefs";
+import { PrefsToggle, useT } from "@/lib/prefs";
 import type { User } from "@/lib/types";
 
 const empty = (): User => ({ id: "", username: "", password: "", name: "", email: "", role: "student" });
 
 export default function SignupPage() {
   const { register, school } = useStore();
+  const t = useT();
   const router = useRouter();
   const [u, setU] = useState<User>(empty());
   const [confirm, setConfirm] = useState("");
@@ -73,7 +74,7 @@ export default function SignupPage() {
                 <option value="" disabled>Choose your programme…</option>
                 {school.programmes.map((p) => (
                   <option key={p.id} value={p.id}>
-                    {p.short} — {p.name} ({p.department})
+                    {p.short} — {p.name} ({t(p.department)})
                   </option>
                 ))}
               </select>

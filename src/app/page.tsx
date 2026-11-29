@@ -8,13 +8,13 @@ import { CourseDetail } from "@/components/course-detail";
 import { SiteFooter } from "@/components/site-footer";
 import { useStore } from "@/lib/store";
 import { PrefsToggle, useT } from "@/lib/prefs";
-import { currentRound, roundState, roundTitle } from "@/lib/logic";
+import { currentRound, roundState, roundTitle, yearsOf } from "@/lib/logic";
 
 export default function Home() {
   const { db, now, user, school } = useStore();
   const t = useT();
   // One line per year: the signed-in student's programme, otherwise the first one (MEGSI).
-  const rounds = ([1, 2] as const)
+  const rounds = yearsOf(db.programme)
     .map((y) => currentRound(db, y, now, db.programme.id))
     .filter((r): r is NonNullable<typeof r> => !!r);
   const [openCourse, setOpenCourse] = useState<string | null>(null);

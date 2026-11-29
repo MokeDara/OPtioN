@@ -34,8 +34,8 @@ export function RequestAccessForm() {
   const [programmeId, setProgrammeId] = useState("");
   const [courseIds, setCourseIds] = useState<string[]>([]);
   const [sentTo, setSentTo] = useState<string | null>(null);
-  // One professor ↔ one course; ticking "more than one" allows several.
-  const [several, setSeveral] = useState(false);
+  // A professor can teach several courses: tick them all.
+  const several = true;
 
   const units = school.courses
     .filter((c) => c.programmeId === programmeId)
@@ -141,20 +141,6 @@ export function RequestAccessForm() {
               </div>
             ) : (
               <p className="text-sm text-ink/50">{t("No curricular units listed for this Master's yet.")}</p>
-            )}
-            {units.length > 1 && (
-              <label className="mt-2 flex items-center gap-2 text-sm text-ink/70">
-                <input
-                  type="checkbox"
-                  className="accent-brand"
-                  checked={several}
-                  onChange={(e) => {
-                    setSeveral(e.target.checked);
-                    if (!e.target.checked) setCourseIds((cur) => (cur.length ? sameName(cur[0]) : cur));
-                  }}
-                />
-                {t("I teach more than one course")}
-              </label>
             )}
           </fieldset>
         )}

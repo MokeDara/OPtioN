@@ -5,7 +5,7 @@ import { AppHeader, Countdown, RoundPill, useRequireRole } from "@/components/ui
 import { Courses, download } from "@/components/staff";
 import { Requests, Rounds, Students } from "@/components/programme-admin";
 import { useStore } from "@/lib/store";
-import { currentRound, generalListCsv, incompleteStudents, roundState, seatsLeft, seatsTaken, students } from "@/lib/logic";
+import { currentRound, generalListCsv, incompleteStudents, roundState, seatsLeft, seatsTaken, students, yearsOf } from "@/lib/logic";
 import type { Year } from "@/lib/types";
 
 type Tab = "requests" | "courses" | "rounds" | "students";
@@ -41,7 +41,7 @@ export default function DirectorPage() {
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <div className="flex gap-1 rounded-xl border border-line bg-white p-1 text-sm">
-              {([1, 2] as Year[]).map((y) => (
+              {yearsOf(db.programme).map((y) => (
                 <button
                   key={y}
                   onClick={() => setYear(y)}
