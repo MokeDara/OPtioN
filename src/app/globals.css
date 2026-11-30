@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-ink: #121417;
+  --color-paper: #f7f5f2;
+  --color-line: #e4e1da;
+  --color-band: #e5e4dc; /* study-plan year rows */
+  --color-brand: #a6192e;
+  --color-brand-dark: #7e1222;
+  --color-brand-soft: #f8e1e4;
+  --font-display: var(--font-space), ui-sans-serif, system-ui, sans-serif;
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+}
+
+html {
+  background: var(--color-paper);
+  color: var(--color-ink);
+}
+
+body {
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+
+@utility card {
+  @apply rounded-2xl border border-line bg-white;
+}
+
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:cursor-not-allowed disabled:opacity-40;
+}
+@utility btn-primary {
+  @apply btn bg-ink text-white hover:bg-black;
+}
+@utility btn-brand {
+  @apply btn bg-brand text-white hover:bg-brand-dark;
+}
+@utility btn-ghost {
+  @apply btn border border-line bg-white text-ink hover:bg-paper;
+}
+
+@utility input {
+  @apply w-full rounded-xl border border-line bg-white px-3.5 py-2.5 text-sm outline-none transition focus:border-brand focus:ring-2 focus:ring-brand/15;
+}
+
+@utility label {
+  @apply mb-1.5 block text-xs font-semibold uppercase tracking-wide text-ink/50;
+}
+
+/* ───────── Night mode: swap the tokens, darken white surfaces and the pastel page washes ───────── */
+.dark {
+  --color-ink: #ecebe7;
+  --color-paper: #111316;
+  --color-line: #2b2f35;
+  --color-band: #22262c;
+  --color-brand-soft: #3b1b21;
+  --surface: #1a1d22;
+  color-scheme: dark;
+}
+.dark .card,
+.dark .input,
+.dark .btn-ghost,
+.dark .bg-white {
+  background-color: var(--surface);
+}
+.dark .bg-white\/60,
+.dark .bg-white\/70,
+.dark .bg-white\/80 {
+  background-color: color-mix(in srgb, var(--surface) 85%, transparent);
+}
+.dark .btn-primary {
+  color: #111316;
+}
+.dark .btn-primary:hover {
+  background-color: #ffffff;
+}
+.dark [class*="bg-[radial-gradient"] {
+  background-image: radial-gradient(900px 600px at 85% 10%, rgba(166, 25, 46, 0.22) 0%, transparent 60%);
+  background-color: var(--color-paper);
+}
+.dark .bg-rose-50 { background-color: #3b1b21; }
+.dark .text-rose-700 { color: #fda4af; }
+.dark .bg-emerald-50 { background-color: #10291f; }
+.dark .bg-amber-50 { background-color: #2e2410; }
+/* keep white elements white on the red header, and dark text on light (ink) chips */
+.dark header .bg-white { background-color: #ffffff; }
+.dark .bg-ink { color: #111316; }
+
+/* ───────── Attendance buttons: round gradient with a soft halo. Purple = check in, green = in, amber = late ───────── */
+.att-btn {
+  --c1: #9b6bff;
+  --c2: #6a2fd8;
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 8.5rem;
+  height: 8.5rem;
+  border-radius: 9999px;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.05rem;
+  line-height: 1.15;
+  background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--c1) 70%, #fff) 0%, var(--c1) 35%, var(--c2) 100%);
+  box-shadow: 0 14px 34px -12px var(--c2), inset 0 -6px 14px rgba(0, 0, 0, 0.18);
+  transition: transform 0.15s ease, filter 0.15s ease;
+  cursor: pointer;
+}
+.att-btn::before {
+  content: "";
+  position: absolute;
+  inset: -14px;
+  z-index: -1;
+  border-radius: inherit;
+  background: radial-gradient(closest-side, var(--c1), transparent);
+  opacity: 0.45;
+  animation: att-halo 2.2s ease-in-out infinite;
+}
+.att-btn:hover:not(:disabled) { transform: translateY(-1px) scale(1.02); filter: brightness(1.05); }
+.att-btn:active:not(:disabled) { transform: scale(0.97); }
+.att-btn:disabled { cursor: default; }
+.att-btn .att-sub { font-size: 0.72rem; font-weight: 600; opacity: 0.8; }
+.att-btn.small { width: auto; height: auto; border-radius: 0.9rem; padding: 0.7rem 1.1rem; font-size: 0.9rem; }
+.att-btn.small::before { inset: -6px; }
+.att-btn.ok { --c1: #3fd486; --c2: #0f8a4f; }
+.att-btn.ok::before, .att-btn.late::before, .att-btn.grey::before { animation: none; opacity: 0.3; }
+.att-btn.late { --c1: #f5b041; --c2: #c46a08; }
+.att-btn.orange { --c1: #f2803f; --c2: #e2531c; }
+.att-btn.grey { --c1: #a3a8ae; --c2: #5f6368; }
+@keyframes att-halo {
+  0%, 100% { transform: scale(0.94); opacity: 0.35; }
+  50% { transform: scale(1.06); opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .att-btn::before { animation: none; }
+}
+.att-btn.big { width: 13rem; height: 13rem; font-size: 1.45rem; gap: 4px; }
+.att-btn.big .att-sub { font-size: 0.85rem; }
+.att-btn.big::before { inset: -26px; }
+div.att-btn { cursor: default; }
+
+/* Side menu in night mode: a solid dark panel with clear, bright text */
+.dark .side-menu aside { background-color: #1d2026; border-color: #34383f; box-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.7); }
+.dark .side-menu aside .bg-paper { background-color: #2a2e35; }
+.dark .side-menu aside a:not(.bg-brand), .dark .side-menu aside button { color: #f3f2ee; }
+.dark .side-menu aside a:not(.bg-brand):hover, .dark .side-menu aside button:hover { background-color: #2a2e35; }
+.dark .side-menu aside .text-ink\/50 { color: #b9bcc2; }
+.dark .side-menu aside [aria-pressed="true"] { color: #ffffff; }
+
+/* Attendance buttons that can't be pressed yet look switched off */
+.att-btn:disabled:not(.ok):not(.late) { filter: grayscale(0.85) brightness(0.95); opacity: 0.55; cursor: not-allowed; }
+.att-btn:disabled::before { animation: none; opacity: 0.15; }
+.att-btn:not(:disabled):hover::before { opacity: 0.7; }
+
+/* Student frame: the fixed sidebar makes room on a computer */
+@media (min-width: 768px) {
+  html.student-rail body { padding-left: var(--rail, 248px); transition: padding-left 0.2s ease; }
+}
